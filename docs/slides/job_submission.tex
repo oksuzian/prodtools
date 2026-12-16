@@ -1,0 +1,109 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usetheme{default}
+\usecolortheme{seahorse}
+\setbeamertemplate{navigation symbols}{}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\definecolor{head}{HTML}{26307A}
+\setbeamerfont{block title}{size=\normalsize,series=\bfseries}
+\setbeamertemplate{itemize item}{\raisebox{0.15ex}{\footnotesize$\bullet$}}
+\setlength{\leftmargini}{1.1em}
+
+% One column: title, example, bullets
+\newenvironment{jobcol}[2]{%
+  \begin{column}[T]{0.325\textwidth}
+  \begin{block}{#1}
+  \footnotesize
+  \begin{minipage}[t][0.40\textheight][t]{\linewidth}
+  \textcolor{head}{\textit{#2}}
+  \begin{itemize}\setlength{\itemsep}{0.2em}}{%
+  \end{itemize}
+  \end{minipage}
+  \end{block}
+  \end{column}}
+
+\begin{document}
+
+\begin{frame}{How prodtools sends and recovers production jobs}
+  \small
+  Someone has to start each \textbf{tick}. It recovers missing jobs first, then sends new ones.\\
+  New jobs are sent only if their input files are on disk.
+
+  \vspace{0.3em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{jobcol}{Fixed-size campaign}{e.g.\ cosmic and STM samples}
+      \item Number of jobs is fixed
+      \item The job number sets the inputs, random seed and output name
+      \item Each batch starts where the last one ended
+    \end{jobcol}
+    \begin{jobcol}{Growing dataset}{e.g.\ reconstruction, ntuples}
+      \item One job per input file
+      \item Each tick asks SAM for files that are not processed yet
+      \item Files less than an hour old wait for a later tick
+    \end{jobcol}
+    \begin{jobcol}{Recovery}{same for both kinds}
+      \item Waits until every job in the batch has ended
+      \item Checks SAM for missing files
+      \item Reruns use the same inputs and seeds
+      \item Held jobs block the whole batch until a person acts
+    \end{jobcol}
+  \end{columns}
+
+  \vspace{0.2em}
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}\begin{tabular}{@{}llll@{}}
+    \toprule
+    & \textbf{Fixed-size} & \textbf{Growing dataset} & \textbf{Recovery} \\
+    \midrule
+    One job is     & a job number              & an input file           & a job with missing output \\
+    What gets sent & next batch of numbers & files not processed yet & only the missing jobs \\
+    Ends when      & all numbers are sent      & we close it             & all outputs exist, or 3 attempts used \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+\begin{frame}{How the submission database is used}
+  \centering
+  \begin{tikzpicture}[
+      box/.style={draw=head,thick,rounded corners=2pt,align=center,
+                  minimum height=2.9em,text width=0.215\textwidth,font=\footnotesize},
+      arr/.style={-{Latex[length=2mm]},thick,draw=head},
+      lab/.style={font=\scriptsize,midway,above}]
+    \node[box] (db) {\textbf{Database}\\what we have sent};
+    \node[box,right=0.105\textwidth of db,fill=head!10] (tick) {\textbf{Tick}\\compares the two};
+    \node[box,right=0.105\textwidth of tick] (sam) {\textbf{SAM}\\what was produced};
+    \draw[arr,{Latex[length=2mm]}-{Latex[length=2mm]}] (db) -- node[lab]{read, write} (tick);
+    \draw[arr] (sam) -- node[lab]{read} (tick);
+  \end{tikzpicture}
+
+  \vspace{0.7em}
+  \footnotesize
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    \textbf{Table} & \textbf{One row per} & \textbf{What it stores} \\
+    \midrule
+    Campaigns & campaign & job tarball, settings, batch size, how many jobs were sent \\
+    Batches   & group of jobs sent together & job numbers or input files, grid cluster ID, attempt number \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{0.6em}
+  \raggedright
+  \begin{itemize}\setlength{\itemsep}{0.25em}
+    \item \textbf{Fixed-size campaign:} the database says how many jobs were sent, so the next batch starts there
+    \item \textbf{Growing dataset:} the database says which input files are already being processed
+    \item \textbf{Recovery:} the database says which jobs were in the batch; a rerun is a new batch linked to it
+    \item \textbf{No duplicates:} a batch is recorded before it is submitted, so an interrupted tick
+          never sends it twice
+  \end{itemize}
+
+  \vspace{0.2em}
+  \textcolor{head}{\textit{One SQLite file, no server. Only \texttt{mu2epro} writes the production one; the group can read it.}}
+\end{frame}
+
+\end{document}
